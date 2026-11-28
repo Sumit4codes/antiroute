@@ -195,6 +195,33 @@
       <a href="/" class="btn">Launch Mobile Chat UI</a>
     </div>
 
+    <!-- HTTPS Connections Card -->
+    <div class="card" style="border-color: rgba(52, 211, 153, 0.35);">
+      <div class="card-title">
+        🔒 HTTPS Connection Options
+        <span class="badge">Encrypted</span>
+      </div>
+      <p style="font-size:13.5px;color:var(--text-muted);margin-bottom:10px;">
+        Use encrypted HTTPS on local Wi-Fi (required for PWA installation &amp; Android strict cleartext rules) or over cellular networks:
+      </p>
+      <div class="code-box">
+        <span style="color:#94a3b8;">Local LAN HTTPS Web Chat:</span><br>
+        <span id="https-chat-val">https://127.0.0.1:8319</span>
+        <button class="copy-btn" onclick="copyValue('https-chat-val')">Copy</button>
+      </div>
+      <div class="code-box">
+        <span style="color:#94a3b8;">Local LAN HTTPS API Base URL:</span><br>
+        <span id="https-api-val">https://127.0.0.1:8319/v1</span>
+        <button class="copy-btn" onclick="copyValue('https-api-val')">Copy</button>
+      </div>
+      <a id="https-launch-btn" href="#" class="btn" style="margin-bottom:10px;">Open LAN HTTPS Chat</a>
+      <a href="/ca.crt" class="btn outline" download="antiroute-ca.crt">Download Local CA Certificate (.crt)</a>
+      <ol style="margin-top:12px;">
+        <li><strong>One-Time Trust (Optional for LAN HTTPS):</strong> Download <code>antiroute-ca.crt</code> above. On <strong>iPhone</strong>: open Settings &rarr; Profile Downloaded &rarr; Install, then Settings &rarr; General &rarr; About &rarr; Certificate Trust Settings &rarr; Enable full trust. On <strong>Android</strong>: Settings &rarr; Security &rarr; Encryption &amp; credentials &rarr; Install a certificate &rarr; CA certificate.</li>
+        <li><strong>Public HTTPS (No Cert Needed):</strong> Run <code>antiroute tunnel</code> on your host machine for an instant <code>https://*.pinggy...</code> URL that works on 4G/5G and Android with zero cert setup.</li>
+      </ol>
+    </div>
+
     <!-- Chatbox App Setup Card -->
     <div class="card">
       <div class="card-title">
@@ -288,6 +315,24 @@
       document.getElementById('api-host-val').textContent = `${origin}/v1`;
       document.getElementById('siri-url').textContent = `${origin}/v1/chat/completions`;
       document.querySelectorAll('.base-url-text').forEach(el => el.textContent = origin);
+
+      const defaultHttpsOrigin = `https://${host}:8319`;
+      const updateHttpsFields = (httpsOrigin) => {
+        const suffix = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+        document.getElementById('https-chat-val').textContent = `${httpsOrigin}${suffix}`;
+        document.getElementById('https-api-val').textContent = `${httpsOrigin}/v1`;
+        document.getElementById('https-launch-btn').href = `${httpsOrigin}${suffix}`;
+      };
+      updateHttpsFields(defaultHttpsOrigin);
+
+      fetch('/api/status')
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (data && data.https_enabled && data.mobile_https_url) {
+            updateHttpsFields(data.mobile_https_url);
+          }
+        })
+        .catch(() => {});
     });
 
     function copyValue(id) {
@@ -301,12 +346,32 @@
       copyText(cmd);
     }
 
+    function showToast() {
+      const toast = document.getElementById('toast');
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2000);
+    }
+
     function copyText(txt) {
-      navigator.clipboard.writeText(txt).then(() => {
-        const toast = document.getElementById('toast');
-        toast.classList.add('show');
-        setTimeout(() => toast.classList.remove('show'), 2000);
-      });
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(txt).then(showToast).catch(() => fallbackCopy(txt));
+      } else {
+        fallbackCopy(txt);
+      }
+    }
+
+    function fallbackCopy(txt) {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast();
+      } catch (e) {}
+      document.body.removeChild(ta);
     }
   </script>
 </body>

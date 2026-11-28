@@ -831,23 +831,30 @@ def run_cli_commands():
         import mobile_server
         token = mobile_server.get_or_create_mobile_token()
         mobile_url = mobile_server.get_mobile_url(primary_ip, 8318, include_token=True)
+        mobile_https_url = mobile_server.get_mobile_url(
+            primary_ip, mobile_server.DEFAULT_HTTPS_PORT, include_token=True, https=True
+        )
         setup_url = f"http://{primary_ip}:8318/setup?token={token}"
-        
+
         # Print QR Code with auth token
         mobile_server.print_ascii_qr(mobile_url)
         print("==================================================================")
         print(" ✦ AntiRoute Mobile Gateway & Web Chat ✦")
         print("==================================================================")
-        print(f"1. Smartphone Web Chat (PWA with Voice Talk):")
-        print(f"   👉 {mobile_url}")
+        print("1. Smartphone Web Chat (PWA):")
+        print(f"   👉 HTTP:  {mobile_url}")
+        print(f"   🔒 HTTPS: {mobile_https_url}")
+        print(f"   📜 CA:    http://{primary_ip}:8318/ca.crt")
         print("")
-        print(f"2. Smartphone Apps (Chatbox, NextChat):")
-        print(f"   • Base URL:     http://{primary_ip}:8318/v1")
-        print(f"   • Access Token: {token}")
-        print(f"   • Model:        gemini-3.8-flash-high")
+        print("2. Smartphone Apps (Chatbox, NextChat):")
+        print(f"   • HTTP Base URL:  http://{primary_ip}:8318/v1")
+        print(f"   • HTTPS Base URL: https://{primary_ip}:8319/v1")
+        print(f"   • Access Token:   {token}")
+        print("   • Model:          gemini-3.8-flash-high")
         print("")
-        print(f"3. Mobile Setup & Siri Guide:")
-        print(f"   👉 {setup_url}")
+        print("3. Mobile Setup & Public Trusted HTTPS:")
+        print(f"   👉 Setup Guide:   {setup_url}")
+        print("   🌐 Public HTTPS:  antiroute tunnel")
         print("==================================================================")
 
     elif args.command == "tunnel":

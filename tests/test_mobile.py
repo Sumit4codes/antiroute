@@ -5,13 +5,18 @@ Unit and integration tests for AntiRoute Mobile Gateway & Smartphone API
 
 import os
 import sys
+import ssl
 import json
 import time
+import shutil
 import socket
+import tempfile
 import threading
+import subprocess
 import http.server
 import unittest
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -280,6 +285,114 @@ class TestMobileGateway(unittest.TestCase):
         self.assertEqual(data.get("error"), "Endpoint not found")
 
         conn.close()
+
+
+class TestMobileHTTPS(unittest.TestCase):
+    def setUp(self):
+        self.cert_dir = Path(tempfile.mkdtemp(prefix="antiroute_certs_"))
+
+    def tearDown(self):
+        shutil.rmtree(self.cert_dir, ignore_errors=True)
+
+    def test_tls_certificate_generation_and_san_refresh(self):
+        """Verify local CA + SAN-matched server cert creation and 0600 key permissions."""
+        server_cert, server_key, ca_cert = mobile_server.ensure_tls_certificates(cert_dir=self.cert_dir)
+        self.assertIsNotNone(server_cert)
+        self.assertTrue(server_cert.exists())
+        self.assertTrue(server_key.exists())
+        self.assertTrue(ca_cert.exists())
+
+        self.assertEqual(server_key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((self.cert_dir / "ca.key").stat().st_mode & 0o777, 0o600)
+
+        san_out = subprocess.run(
+            ["openssl", "x509", "-in", str(server_cert), "-noout", "-ext", "subjectAltName"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn("127.0.0.1", san_out)
+        self.assertIn("localhost", san_out)
+
+        # Adding a new IP should regenerate leaf cert while preserving the existing Root CA
+        ca_before = ca_cert.read_bytes()
+        server_cert2, _, ca_cert2 = mobile_server.ensure_tls_certificates(
+            cert_dir=self.cert_dir, extra_ips=["10.255.255.42"]
+        )
+        self.assertEqual(ca_before, ca_cert2.read_bytes())
+        san_out2 = subprocess.run(
+            ["openssl", "x509", "-in", str(server_cert2), "-noout", "-ext", "subjectAltName"],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn("10.255.255.42", san_out2)
+
+    def test_https_gateway_endpoints_and_proxy(self):
+        """Verify HTTPS server responds over TLS verified by local CA, serves /ca.crt, and proxies /v1/models."""
+        proxy_server = None
+        if not is_port_open(8317):
+            proxy_server = http.server.HTTPServer(("127.0.0.1", 8317), MockProxyHandler)
+            threading.Thread(target=proxy_server.serve_forever, daemon=True).start()
+
+        https_server, ca_cert = mobile_server.create_https_server("127.0.0.1", 0, cert_dir=self.cert_dir)
+        self.assertIsNotNone(https_server)
+        https_server.ca_cert_path = ca_cert
+        https_port = https_server.server_address[1]
+        t_https = threading.Thread(target=https_server.serve_forever, daemon=True)
+        t_https.start()
+
+        try:
+            ssl_ctx = ssl.create_default_context(cafile=str(ca_cert))
+
+            # 1. /api/status over verified HTTPS
+            with urllib.request.urlopen(f"https://127.0.0.1:{https_port}/api/status", context=ssl_ctx, timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(data.get("https_enabled"))
+                self.assertEqual(data.get("https_port"), https_port)
+                self.assertTrue(data.get("https_api_endpoint", "").startswith("https://"))
+                self.assertIn("/ca.crt", data.get("ca_cert_url", ""))
+
+            # 2. /ca.crt download
+            with urllib.request.urlopen(f"https://127.0.0.1:{https_port}/ca.crt", context=ssl_ctx, timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "application/x-x509-ca-cert")
+                self.assertEqual(resp.read(), ca_cert.read_bytes())
+
+            # 3. Unauthenticated /v1/models rejected over HTTPS
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"https://127.0.0.1:{https_port}/v1/models", context=ssl_ctx, timeout=3.0)
+            self.assertEqual(ctx.exception.code, 401)
+
+            # 4. Authenticated /v1/models and POST /v1/chat/completions over HTTPS
+            token = mobile_server.get_or_create_mobile_token()
+            req = urllib.request.Request(
+                f"https://127.0.0.1:{https_port}/v1/models",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            with urllib.request.urlopen(req, context=ssl_ctx, timeout=4.0) as resp:
+                self.assertEqual(resp.status, 200)
+                models_data = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("data", models_data)
+
+            post_req = urllib.request.Request(
+                f"https://127.0.0.1:{https_port}/v1/chat/completions",
+                data=b'{"model":"gemini-3.8-flash-high","messages":[{"role":"user","content":"hi"}]}',
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(post_req, context=ssl_ctx, timeout=4.0) as resp:
+                self.assertEqual(resp.status, 200)
+                chat_data = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("choices", chat_data)
+
+            # 5. /api/qr over HTTPS returns PNG
+            with urllib.request.urlopen(f"https://127.0.0.1:{https_port}/api/qr", context=ssl_ctx, timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(resp.read().startswith(b"\x89PNG\r\n\x1a\n"))
+        finally:
+            https_server.shutdown()
+            https_server.server_close()
+            if proxy_server:
+                proxy_server.shutdown()
+                proxy_server.server_close()
 
 
 if __name__ == "__main__":

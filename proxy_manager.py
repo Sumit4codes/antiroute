@@ -460,28 +460,35 @@ def get_agent_connection_info(tool: str) -> Dict[str, Any]:
         token = get_mobile_token()
         token_param = f"?token={token}" if token else ""
         info["name"] = "Smartphone / Mobile (Chatbox, PWA, Siri)"
-        info["description"] = "Connect your smartphone (iOS/Android) via Web Chat PWA, Chatbox, or Siri Shortcuts."
+        info["description"] = "Connect your smartphone (iOS/Android) via Web Chat PWA, Chatbox, or Siri Shortcuts over HTTP or HTTPS."
         info["env"] = {
             "MOBILE_CHAT_URL": f"http://{primary_ip}:8318{token_param}",
+            "MOBILE_HTTPS_URL": f"https://{primary_ip}:8319{token_param}",
             "MOBILE_SETUP_URL": f"http://{primary_ip}:8318/setup{token_param}",
+            "MOBILE_CA_CERT_URL": f"http://{primary_ip}:8318/ca.crt",
             "OPENAI_BASE_URL": f"http://{primary_ip}:8318/v1",
+            "OPENAI_HTTPS_BASE_URL": f"https://{primary_ip}:8319/v1",
             "OPENAI_API_KEY": token or key,
             "DEFAULT_MODEL": "gemini-3.8-flash-high"
         }
         info["commands"] = [
             "./run-mobile.sh",
+            "./run-tunnel.sh",
             "antiroute mobile"
         ]
         info["snippet"] = (
             "# ✦ AntiRoute Smartphone & Mobile Connection ✦\n"
-            f"# 1. Instant Mobile Web Chat (PWA with Voice Talk):\n"
-            f"#    http://{primary_ip}:8318{token_param}\n\n"
+            f"# 1. Instant Mobile Web Chat (PWA):\n"
+            f"#    HTTP:  http://{primary_ip}:8318{token_param}\n"
+            f"#    HTTPS: https://{primary_ip}:8319{token_param}\n"
+            f"#    CA:    http://{primary_ip}:8318/ca.crt\n\n"
             f"# 2. Chatbox App (iOS & Android Settings):\n"
-            f"#    API Host: http://{primary_ip}:8318/v1\n"
+            f"#    API Host (HTTP):  http://{primary_ip}:8318/v1\n"
+            f"#    API Host (HTTPS): https://{primary_ip}:8319/v1\n"
             f"#    API Key / Access Token: {token or key}\n"
             f"#    Model:    gemini-3.8-flash-high\n\n"
-            f"# 3. Open Setup Guide & Terminal QR Code:\n"
-            f"#    antiroute mobile\n"
+            f"# 3. Public Trusted HTTPS Tunnel (Zero Cert Setup, 4G/5G):\n"
+            f"#    antiroute tunnel\n"
         )
 
     elif tool_key == "opencode":

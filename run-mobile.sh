@@ -31,23 +31,32 @@ elif ! curl -s http://127.0.0.1:8318/api/status >/dev/null 2>&1; then
 fi
 
 # Print ASCII QR code and connection info
-"${PYTHON_BIN}" "${SCRIPT_DIR}/mobile_server.py" --qr
+QR_FLAGS=()
+if [[ "${1:-}" == "--https" ]]; then
+    QR_FLAGS+=(--https)
+fi
+"${PYTHON_BIN}" "${SCRIPT_DIR}/mobile_server.py" --qr "${QR_FLAGS[@]}"
 
 PRIMARY_IP="$("${PYTHON_BIN}" -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import mobile_server; print(mobile_server.get_primary_ip())")"
 TOKEN="$("${PYTHON_BIN}" -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import mobile_server; print(mobile_server.get_or_create_mobile_token())")"
 MOBILE_URL="$("${PYTHON_BIN}" -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import mobile_server; print(mobile_server.get_mobile_url(include_token=True))")"
+MOBILE_HTTPS_URL="$("${PYTHON_BIN}" -c "import sys; sys.path.insert(0, '${SCRIPT_DIR}'); import mobile_server; print(mobile_server.get_mobile_url(port=mobile_server.DEFAULT_HTTPS_PORT, include_token=True, https=True))")"
 
 echo "=================================================================="
 echo " ✦ AntiRoute Mobile Gateway is Ready! ✦"
 echo "=================================================================="
 echo "1. Smartphone Web Chat (PWA):"
-echo "   👉 ${MOBILE_URL}"
+echo "   👉 HTTP:  ${MOBILE_URL}"
+echo "   🔒 HTTPS: ${MOBILE_HTTPS_URL}"
+echo "   📜 CA:    http://${PRIMARY_IP}:8318/ca.crt"
 echo ""
 echo "2. Smartphone Apps (Chatbox, NextChat):"
-echo "   • Base URL:     http://${PRIMARY_IP}:8318/v1"
-echo "   • Access Token: ${TOKEN}"
-echo "   • Model:        gemini-3.8-flash-high"
+echo "   • HTTP Base URL:  http://${PRIMARY_IP}:8318/v1"
+echo "   • HTTPS Base URL: https://${PRIMARY_IP}:8319/v1"
+echo "   • Access Token:   ${TOKEN}"
+echo "   • Model:          gemini-3.8-flash-high"
 echo ""
-echo "3. Mobile Setup & Siri Guide:"
-echo "   👉 http://${PRIMARY_IP}:8318/setup?token=${TOKEN}"
+echo "3. Mobile Setup & Public Trusted HTTPS:"
+echo "   👉 Setup Guide:   http://${PRIMARY_IP}:8318/setup?token=${TOKEN}"
+echo "   🌐 Public HTTPS:  ./run-tunnel.sh  (or: antiroute tunnel)"
 echo "=================================================================="
